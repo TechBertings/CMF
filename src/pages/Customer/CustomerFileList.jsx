@@ -7,6 +7,7 @@ import { FIELD_DEFINITIONS } from "../../components/Customer/FieldDefinitions";
 import {usePHAddress,rowsToPipeStrings,fetchTransportZone} from "../../components/hooks/customerHooks";
 import { useDropdownData } from "../../components/hooks/useDropdownData";
 import { Eye, Edit2, Trash2 } from "lucide-react";
+import { POSTAL_CODES } from "../../components/data/postalCodes";
 
 export default function CustomerFileList() {
   // ==================== STATE ====================
@@ -23,6 +24,8 @@ export default function CustomerFileList() {
   const [isReadOnly, setIsReadOnly] = useState(false);
   const [drafts, setDrafts] = useState([]);
   const [showDrafts, setShowDrafts] = useState(false);
+  const [approverPositionTagging, setApproverPositionTagging] = useState([]);
+
 
   // PH Address states - using custom hook
   const {
@@ -32,7 +35,25 @@ export default function CustomerFileList() {
     fetchCitiesFromRegion,
     fetchBarangays
   } = usePHAddress();
-
+const fetchApproverPositionTagging = async () => {
+  try {
+    console.log('🔄 Fetching approver-position taggings...');
+    
+    const { data, error } = await supabase
+      .from('ApproverPositionTagging')
+      .select('*')
+      .order('id', { ascending: true });
+    
+    if (error) throw error;
+    
+    console.log('✅ Raw taggings from DB:', data);
+    setApproverPositionTagging(data || []);
+  } catch (error) {
+    console.error('❌ Error fetching taggings:', error);
+    setApproverPositionTagging([]);
+  }
+};
+  
   // Address data states (Sold-to and Ship-to)
   const [sbProvinces, setSbProvinces] = useState([]);
   const [sbCities, setSbCities] = useState([]);
@@ -40,18 +61,177 @@ export default function CustomerFileList() {
   const [sdProvinces, setSdProvinces] = useState([]);
   const [sdCities, setSdCities] = useState([]);
   const [sdBarangays, setSdBarangays] = useState([]);
-
+const [approvers, setApprovers] = useState([]);
+const [positions, setPositions] = useState([]);
   // All dropdown data states
   const {dropdownData} = useDropdownData();
 
   // ==================== EFFECTS ====================
  
+const fetchPostalCode = (regionCode, provinceCode, cityCode, districtCode) => {
+  try {
+    console.log('🔍 ========== FETCH POSTAL CODE START ==========');
+    console.log('🔍 Input params:', { regionCode, provinceCode, cityCode, districtCode });
+    
+    // Extract names from the pipe-separated values
+    const cityName = cityCode?.split('|')[1] || cityCode;
+    const districtName = districtCode?.split('|')[1] || districtCode;
+    
+    console.log('📍 Extracted names:', { cityName, districtName });
+    
+    if (!cityName) {
+      console.warn('⚠️ No city name provided');
+      return '';
+    }
+    
+    let cityPostalCode = '';
+    
+    // ✅ STEP 1: Find city postal code first
+    console.log('🏙️ Searching for city postal code...');
+    
+    for (const [city, postalData] of Object.entries(POSTAL_CODES)) {
+      // Check if city name matches
+      if (city.toLowerCase() === cityName.toLowerCase()) {
+        console.log('✅ EXACT city match found:', city);
+        
+        // Get the first postal code for this city
+        const postalCodes = Object.keys(postalData);
+        if (postalCodes.length > 0) {
+          cityPostalCode = postalCodes[0];
+          console.log('✅ City postal code:', cityPostalCode);
+          break;
+        }
+      }
+    }
+    
+    if (!cityPostalCode) {
+      console.warn('⚠️ No city postal code found for:', cityName);
+      return '';
+    }
+    
+    // ✅ STEP 2: If district is provided, find district-specific postal code
+    if (districtName) {
+      console.log('🎯 Searching for district-specific postal code...');
+      
+      const cityData = POSTAL_CODES[cityName];
+      if (cityData) {
+        for (const [postalCode, districts] of Object.entries(cityData)) {
+          if (Array.isArray(districts)) {
+            const match = districts.find(d => 
+              d.toLowerCase() === districtName.toLowerCase() ||
+              d.toLowerCase().includes(districtName.toLowerCase()) ||
+              districtName.toLowerCase().includes(d.toLowerCase())
+            );
+            
+            if (match) {
+              console.log('✅ District postal code found:', postalCode, 'for', match);
+              console.log('🔍 ========== FETCH POSTAL CODE END ==========');
+              return postalCode;
+            }
+          }
+        }
+      }
+      
+      console.log('⚠️ No district-specific postal code, using city postal:', cityPostalCode);
+    }
+    
+    console.log('✅ Returning city postal code:', cityPostalCode);
+    console.log('🔍 ========== FETCH POSTAL CODE END ==========');
+    return cityPostalCode;
+    
+  } catch (error) {
+    console.error('❌ Error in fetchPostalCode:', error);
+    return '';
+  }
+};
+// 2️⃣ Function to build full address string
+const buildFullAddress = (prefix) => {
+  const parts = [];
+  
+  // Street 1
+  if (formData[`${prefix}Street1`]) {
+    parts.push(formData[`${prefix}Street1`]);
+  }
+  
+  // District/Barangay (get name only, not code)
+  if (formData[`${prefix}District`]) {
+    const districtName = formData[`${prefix}District`].split("|")[1] || formData[`${prefix}District`];
+    parts.push(districtName);
+  }
+  
+  // City (get name only, not code)
+  if (formData[`${prefix}City`]) {
+    const cityName = formData[`${prefix}City`].split("|")[1] || formData[`${prefix}City`];
+    parts.push(cityName);
+  }
+  
+  // Province (get name only, not code)
+  if (formData[`${prefix}County`]) {
+    const provinceName = formData[`${prefix}County`].split("|")[1] || formData[`${prefix}County`];
+    if (provinceName !== "Metro Manila") { // Don't add "Metro Manila" for NCR
+      parts.push(provinceName);
+    }
+  }
+  
+  // Region (get name only, not code)
+  if (formData[`${prefix}Region`]) {
+    const regionName = formData[`${prefix}Region`].split("|")[1] || formData[`${prefix}Region`];
+    parts.push(regionName);
+  }
+  
+  // Postal Code
+  if (formData[`${prefix}PostalCode`]) {
+    parts.push(formData[`${prefix}PostalCode`]);
+  }
+  
+  return parts.filter(Boolean).join(", ");
+};
 
+const fetchApprovers = async () => {
+  try {
+    console.log('👥 Fetching approvers...');
+    
+    const { data, error } = await supabase
+      .from('Approver')
+      .select('*')
+      .order('ApproverCode', { ascending: true });
+    
+    if (error) throw error;
+    
+    console.log('✅ Fetched approvers:', data);
+    setApprovers(data || []);
+  } catch (error) {
+    console.error('❌ Error fetching approvers:', error);
+    setApprovers([]);
+  }
+};
+
+const fetchPositions = async () => {
+  try {
+    console.log('📍 Fetching positions...');
+    
+    const { data, error } = await supabase
+      .from('Position')
+      .select('*')
+      .order('PositionCode', { ascending: true });
+    
+    if (error) throw error;
+    
+    console.log('✅ Fetched positions:', data);
+    setPositions(data || []);
+  } catch (error) {
+    console.error('❌ Error fetching positions:', error);
+    setPositions([]);
+  }
+};
   useEffect(() => {
     loadDrafts();
     fetchCurrentUser();
     fetchActiveFields();
     fetchRecords();
+    fetchApprovers(); 
+    fetchPositions()
+    fetchApproverPositionTagging();
   }, []);
 
   useEffect(() => {
@@ -227,97 +407,275 @@ export default function CustomerFileList() {
   };
 
   // ==================== FORM HANDLERS ====================
-  const handleChange = async (e) => {
-    const { name, value, type, checked } = e.target;
+const handleChange = async (e) => {
+  const { name, value, type, checked } = e.target;
 
-    setFormData((prev) => ({
-      ...prev,
-      [name]: type === "checkbox" ? checked : value,
-    }));
+  console.log('📝 Field changed:', { name, value });
 
-    await handleAddressCascade(name, value, 'sb', setSbProvinces, setSbCities, setSbBarangays);
-    await handleAddressCascade(name, value, 'sd', setSdProvinces, setSdCities, setSdBarangays);
-  };
+  setFormData((prev) => ({
+    ...prev,
+    [name]: type === "checkbox" ? checked : value,
+  }));
 
-  const handleAddressCascade = async (name, value, prefix, setProvinces, setCities, setBarangays) => {
-    const regionField = `${prefix}Region`;
-    const provinceField = `${prefix}County`;
-    const cityField = `${prefix}City`;
-    const districtField = `${prefix}District`;
-    const transportField = `${prefix}TransportZone`;
+  // Update address when Street1 changes
+  if (name === 'sbStreet1' || name === 'sdStreet1') {
+    const prefix = name.startsWith('sb') ? 'sb' : 'sd';
+    setTimeout(() => {
+      setFormData((prev) => ({
+        ...prev,
+        [`${prefix}Address`]: buildFullAddress(prefix)
+      }));
+    }, 100);
+  }
 
-    if (name === regionField) {  
-      const [regionCode, regionName] = value.split("|");
-      const isNCR = regionName.includes("NCR") || regionName.includes("National Capital Region");
+  // Handle address cascade for both sb and sd
+  await handleAddressCascade(name, value, 'sb', setSbProvinces, setSbCities, setSbBarangays);
+  await handleAddressCascade(name, value, 'sd', setSdProvinces, setSdCities, setSdBarangays);
+};
 
-      if (isNCR) {
-        const cities = await fetchCitiesFromRegion(regionCode);
-        setCities(cities);
-        setProvinces([]);
-        setBarangays([]);
-        setFormData((prev) => ({
+const handleAddressCascade = async (name, value, prefix, setProvinces, setCities, setBarangays) => {
+  const regionField = `${prefix}Region`;
+  const provinceField = `${prefix}County`;
+  const cityField = `${prefix}City`;
+  const districtField = `${prefix}District`;
+  const transportField = `${prefix}TransportZone`;
+  const postalField = `${prefix}PostalCode`;
+  const addressField = `${prefix}Address`;
+
+  // ==================== REGION CHANGE ====================
+  if (name === regionField) {  
+    console.log('🌍 Region changed:', value);
+    const [regionCode, regionName] = value.split("|");
+    const isNCR = regionName.includes("NCR") || regionName.includes("National Capital Region");
+
+    if (isNCR) {
+      console.log('🏙️ NCR detected, fetching cities...');
+      const cities = await fetchCitiesFromRegion(regionCode);
+      setCities(cities);
+      setProvinces([]);
+      setBarangays([]);
+      
+      setFormData((prev) => {
+        const newData = {
           ...prev,
           [provinceField]: "NCR|Metro Manila",
           [cityField]: "",
           [districtField]: "",
           [transportField]: "",
-        }));
-      } else {
-        const provinces = await fetchProvinces(regionCode);
-        setProvinces(provinces);
-        setCities([]);
-        setBarangays([]);
-        setFormData((prev) => ({
+          [postalField]: "",
+        };
+        return {
+          ...newData,
+          [addressField]: buildFullAddress(prefix)
+        };
+      });
+    } else {
+      console.log('🏞️ Province region detected, fetching provinces...');
+      const provinces = await fetchProvinces(regionCode);
+      setProvinces(provinces);
+      setCities([]);
+      setBarangays([]);
+      
+      setFormData((prev) => {
+        const newData = {
           ...prev,
           [provinceField]: "",
           [cityField]: "",
           [districtField]: "",
           [transportField]: "",
-        }));
-      }
-    } else if (name === provinceField) {
-      const provinceCode = value.split("|")[0];
-      const cities = await fetchCities(provinceCode);
-      setCities(cities);
-      setFormData((prev) => ({
+          [postalField]: "",
+        };
+        return {
+          ...newData,
+          [addressField]: buildFullAddress(prefix)
+        };
+      });
+    }
+  } 
+  // ==================== PROVINCE CHANGE ====================
+  else if (name === provinceField) {
+    console.log('🏛️ Province changed:', value);
+    const provinceCode = value.split("|")[0];
+    const cities = await fetchCities(provinceCode);
+    console.log('🏙️ Cities fetched:', cities.length);
+    setCities(cities);
+    setBarangays([]);
+    
+    setFormData((prev) => {
+      const newData = {
         ...prev,
         [cityField]: "",
         [districtField]: "",
         [transportField]: "",
-      }));
-    } else if (name === cityField) {
-      const cityCode = value.split("|")[0];
-      const barangays = await fetchBarangays(cityCode);
-      setBarangays(barangays);
+        [postalField]: "",
+      };
+      return {
+        ...newData,
+        [addressField]: buildFullAddress(prefix)
+      };
+    });
+  } 
+  // ==================== CITY CHANGE ====================
+else if (name === cityField) {
+  console.log('🏙️ ========== CITY CHANGED ==========');
+  console.log('🏙️ New city value:', value);
+  
+  const cityCode = value.split("|")[0];
+  const cityName = value.split("|")[1];
+  
+  console.log('📍 City code:', cityCode);
+  console.log('📍 City name:', cityName);
+  
+  // Fetch barangays
+  const barangays = await fetchBarangays(cityCode);
+  console.log('🏘️ Barangays fetched:', barangays.length);
+  setBarangays(barangays);
 
-      const regionCode = formData[regionField]?.split("|")[0];
-      const provinceCode = formData[provinceField]?.split("|")[0];
+  // Get current region and province
+  const currentRegion = formData[regionField];
+  const currentProvince = formData[provinceField];
+  
+  const regionCode = currentRegion?.split("|")[0];
+  const provinceCode = currentProvince?.split("|")[0];
 
-      if (regionCode && cityCode) {
-        const transportZone = await fetchTransportZone(regionCode, provinceCode, cityCode, null);
-        setFormData((prev) => ({
-          ...prev,
-          [districtField]: "",
-          [transportField]: transportZone,
-        }));
-      }
-    } else if (name === districtField) {
-      const regionCode = formData[regionField]?.split("|")[0];
-      const provinceCode = formData[provinceField]?.split("|")[0];
-      const cityCode = formData[cityField]?.split("|")[0];
-      const districtCode = value.split("|")[0];
+  console.log('🌍 Region code:', regionCode);
+  console.log('🏛️ Province code:', provinceCode);
 
-      if (regionCode && cityCode && districtCode) {
-        const transportZone = await fetchTransportZone(regionCode, provinceCode, cityCode, districtCode);
-        if (transportZone) {
-          setFormData((prev) => ({
-            ...prev,
-            [transportField]: transportZone,
-          }));
-        }
+  // ✅ Fetch postal code using city name (not code)
+  const postalCode = fetchPostalCode(regionCode, provinceCode, value, null);
+  console.log('📮 Postal code result:', postalCode);
+  
+  // Fetch transport zone
+  const transportZone = await fetchTransportZone(regionCode, provinceCode, cityCode, null);
+  console.log('🚚 Transport zone result:', transportZone);
+  
+  // ✅ Update form data - use direct state update, not setTimeout
+  setFormData((prev) => {
+    const newData = {
+      ...prev,
+      [districtField]: "",  // Clear district
+      [transportField]: transportZone || "",
+      [postalField]: postalCode || "",
+    };
+    
+    console.log('💾 ========== UPDATING FORM DATA ==========');
+    console.log('💾 Previous postal code:', prev[postalField]);
+    console.log('💾 New postal code:', newData[postalField]);
+    console.log('💾 Full updated data:', newData);
+    
+    // Build address after setting postal code
+    const updatedData = {
+      ...newData,
+      [addressField]: buildFullAddress(prefix)
+    };
+    
+    console.log('✅ Final data with address:', updatedData);
+    console.log('🏙️ ========== CITY CHANGE COMPLETE ==========');
+    
+    return updatedData;
+  });
+}
+ // ==================== DISTRICT/BARANGAY CHANGE ====================
+else if (name === districtField) {
+  console.log('🏘️ ========== DISTRICT CHANGED ==========');
+  console.log('🏘️ New district value:', value);
+  
+  const currentRegion = formData[regionField];
+  const currentProvince = formData[provinceField];
+  const currentCity = formData[cityField];
+  
+  console.log('📊 Current form state:', {
+    region: currentRegion,
+    province: currentProvince,
+    city: currentCity,
+    district: value
+  });
+  
+  const regionCode = currentRegion?.split("|")[0];
+  const provinceCode = currentProvince?.split("|")[0];
+  const cityCode = currentCity?.split("|")[0];
+
+  // ✅ Fetch district-specific postal code
+  const postalCode = fetchPostalCode(regionCode, provinceCode, currentCity, value);
+  console.log('📮 District postal code result:', postalCode);
+  
+  // Fetch transport zone
+  const transportZone = await fetchTransportZone(regionCode, provinceCode, cityCode, value.split("|")[0]);
+  console.log('🚚 Transport zone result:', transportZone);
+  
+  // ✅ Update form data - FIRST update the district, THEN build address
+  setFormData((prev) => {
+    // Step 1: Create new data with updated district FIRST
+    const dataWithDistrict = {
+      ...prev,
+      [districtField]: value, // ✅ UPDATE DISTRICT FIRST
+      [transportField]: transportZone || prev[transportField],
+      [postalField]: postalCode || prev[postalField],
+    };
+    
+    console.log('💾 ========== UPDATING FORM DATA ==========');
+    console.log('💾 Previous district:', prev[districtField]);
+    console.log('💾 New district:', value);
+    console.log('💾 Previous postal code:', prev[postalField]);
+    console.log('💾 New postal code:', dataWithDistrict[postalField]);
+    
+    // Step 2: Build address AFTER district is updated in the data object
+    // We need to manually build the address because formData hasn't updated yet
+    const parts = [];
+    
+    // Street 1
+    if (dataWithDistrict[`${prefix}Street1`]) {
+      parts.push(dataWithDistrict[`${prefix}Street1`]);
+    }
+    
+    // District (get name only, not code) - USE THE NEW VALUE
+    if (value) {
+      const districtName = value.split("|")[1] || value;
+      parts.push(districtName);
+    }
+    
+    // City (get name only, not code)
+    if (dataWithDistrict[`${prefix}City`]) {
+      const cityName = dataWithDistrict[`${prefix}City`].split("|")[1] || dataWithDistrict[`${prefix}City`];
+      parts.push(cityName);
+    }
+    
+    // Province (get name only, not code)
+    if (dataWithDistrict[`${prefix}County`]) {
+      const provinceName = dataWithDistrict[`${prefix}County`].split("|")[1] || dataWithDistrict[`${prefix}County`];
+      if (provinceName !== "Metro Manila") {
+        parts.push(provinceName);
       }
     }
-  };
+    
+    // Region (get name only, not code)
+    if (dataWithDistrict[`${prefix}Region`]) {
+      const regionName = dataWithDistrict[`${prefix}Region`].split("|")[1] || dataWithDistrict[`${prefix}Region`];
+      parts.push(regionName);
+    }
+    
+    // Postal Code
+    if (dataWithDistrict[`${prefix}PostalCode`]) {
+      parts.push(dataWithDistrict[`${prefix}PostalCode`]);
+    }
+    
+    const fullAddress = parts.filter(Boolean).join(", ");
+    
+    console.log('🏠 Built address parts:', parts);
+    console.log('🏠 Full address:', fullAddress);
+    
+    const updatedData = {
+      ...dataWithDistrict,
+      [addressField]: fullAddress
+    };
+    
+    console.log('✅ Final data with address:', updatedData);
+    console.log('🏘️ ========== DISTRICT CHANGE COMPLETE ==========');
+    
+    return updatedData;
+  });
+}
+};
 
   const handleSalesAreaChange = (rows) => {
     const pipeData = rowsToPipeStrings(rows, [
@@ -416,6 +774,7 @@ export default function CustomerFileList() {
       setFormData({});
       setShowForm(false);
       fetchRecords();
+      fetchApproverPositionTagging(); 
     } catch (error) {
       console.error("❌ Error saving customer:", error);
       alert("Failed to save customer: " + error.message);
@@ -426,62 +785,75 @@ export default function CustomerFileList() {
 
   const clearForm = () => setFormData({});
 
-  const handleEditRecord = async (record) => {
-    try {
-      setIsReadOnly(false);
-      
-      const { data: approvalData, error } = await supabase
-        .from("ApprovedCMF")
-        .select("ApproverID, PositionID")
-        .eq("DetailsID", record.id);
+ const handleEditRecord = async (record) => {
+  try {
+    setIsReadOnly(false);
+    
+    console.log('📝 Editing record:', record.id);
+    
+    // Fetch approver data from ApprovedCMF
+    const { data: approvalData, error } = await supabase
+      .from("ApprovedCMF")
+      .select("ApproverID, PositionID")
+      .eq("DetailsID", record.id);
 
-      if (error) throw error;
+    if (error) throw error;
 
-      const approverIDs = approvalData?.map(a => String(a.ApproverID)).join("|") || "";
-      const positionIDs = approvalData?.map(a => String(a.PositionID)).join("|") || "";
+    console.log('✅ Fetched approval data:', approvalData);
 
-      setFormData({
-        ...record,
-        ApproverID: approverIDs,
-        PositionID: positionIDs,
-      });
-      
-      setShowForm(true);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    } catch (error) {
-      console.error("❌ Error loading record for edit:", error);
-      alert("Failed to load record for editing: " + error.message);
-    }
-  };
+    // Convert to pipe-separated strings
+    const approverIDs = approvalData?.map(a => String(a.ApproverID)).join("|") || "";
+    const positionIDs = approvalData?.map(a => String(a.PositionID)).join("|") || "";
 
-  const handleViewRecord = async (record) => {
-    try {
-      setIsReadOnly(true);
-      
-      const { data: approvalData, error } = await supabase
-        .from("ApprovedCMF")
-        .select("ApproverID, PositionID")
-        .eq("DetailsID", record.id);
+    console.log('🎯 Setting formData with:', { approverIDs, positionIDs });
 
-      if (error) throw error;
+    setFormData({
+      ...record,
+      ApproverID: approverIDs,
+      PositionID: positionIDs,
+    });
+    
+    setShowForm(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  } catch (error) {
+    console.error("❌ Error loading record for edit:", error);
+    alert("Failed to load record for editing: " + error.message);
+  }
+};
 
-      const approverIDs = approvalData?.map(a => String(a.ApproverID)).join("|") || "";
-      const positionIDs = approvalData?.map(a => String(a.PositionID)).join("|") || "";
+ const handleViewRecord = async (record) => {
+  try {
+    setIsReadOnly(true);
+    
+    console.log('👁️ Viewing record:', record.id);
+    
+    const { data: approvalData, error } = await supabase
+      .from("ApprovedCMF")
+      .select("ApproverID, PositionID")
+      .eq("DetailsID", record.id);
 
-      setFormData({
-        ...record,
-        ApproverID: approverIDs,
-        PositionID: positionIDs,
-      });
-      
-      setShowForm(true);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    } catch (error) {
-      console.error("❌ Error viewing record:", error);
-      alert("Failed to load record details: " + error.message);
-    }
-  };
+    if (error) throw error;
 
+    console.log('✅ Fetched approval data:', approvalData);
+
+    const approverIDs = approvalData?.map(a => String(a.ApproverID)).join("|") || "";
+    const positionIDs = approvalData?.map(a => String(a.PositionID)).join("|") || "";
+
+    console.log('🎯 Setting formData with:', { approverIDs, positionIDs });
+
+    setFormData({
+      ...record,
+      ApproverID: approverIDs,
+      PositionID: positionIDs,
+    });
+    
+    setShowForm(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  } catch (error) {
+    console.error("❌ Error viewing record:", error);
+    alert("Failed to load record details: " + error.message);
+  }
+};
   const handleDeleteRecord = async (record) => {
     const confirmDelete = window.confirm(
       `Are you sure you want to delete this customer?\n\n` +
@@ -809,6 +1181,9 @@ export default function CustomerFileList() {
             sdProvinces={sdProvinces}
             sdCities={sdCities}
             sdBarangays={sdBarangays}
+            approvers={approvers}  
+            positions={positions}
+            approverPositionTagging={approverPositionTagging}
             {...dropdownData}
             title={
               isReadOnly 

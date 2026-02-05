@@ -865,7 +865,7 @@ const analyzeImportData = async () => {
                                 <tr>
                                     <th className="px-4 py-3 text-left text-sm font-semibold text-gray-700">Sales Org</th>
                                     <th className="px-4 py-3 text-left text-sm font-semibold text-gray-700">Distribution Channel</th>
-                                    <th className="px-4 py-3 text-left text-sm font-semibold text-gray-700">Sales Division</th>
+                                    <th className="px-4 py-3 text-left text-sm font-semibold text-gray-700">3PL Division</th>
                                     <th className="px-4 py-3 text-left text-sm font-semibold text-gray-700">Principal</th>
                                     <th className="px-4 py-3 text-right text-sm font-semibold text-gray-700">Actions</th>
                                 </tr>
@@ -957,7 +957,8 @@ const analyzeImportData = async () => {
 
                     <div>
                         <label className="block text-sm font-medium text-gray-700 mb-1">
-                            Distribution Channel <span className="text-red-500">*</span>
+                            Distribution Channel
+                              {/*<span className="text-red-500">*</span>*/} 
                         </label>
                         <input
                             type="text"
@@ -971,7 +972,8 @@ const analyzeImportData = async () => {
 
                     <div>
                         <label className="block text-sm font-medium text-gray-700 mb-1">
-                            Sales Division <span className="text-red-500">*</span>
+                            3PL Division 
+                            {/*<span className="text-red-500">*</span>*/}
                         </label>
                         <input
                             type="text"

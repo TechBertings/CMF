@@ -11,7 +11,7 @@ import SalesArea from "../../maintenance/CompanyCodeData/SalesArea";
 import SalesDistrict from "../../maintenance/CompanyCodeData/SalesDistrict";
 import SalesGroup from "../../maintenance/CompanyCodeData/SalesGroup";
 import SalesOffice from "../../maintenance/CompanyCodeData/SalesOffice";
-import SearchTerm from "../../maintenance/CompanyCodeData/SearchTerm";
+//import SearchTerm from "../../maintenance/CompanyCodeData/SearchTerm";
 import ShippingCondition from "../../maintenance/CompanyCodeData/ShippingCondition";
 import TermsOfPayment from "../../maintenance/CompanyCodeData/TermsOfPayment";
 import CollectingAgent from "../../maintenance/CompanyCodeData/CollectingAgent";
@@ -35,7 +35,7 @@ const CompanyCodeData = ({ sidebarExpanded }) => {
     { id: "9", name: "Sales District", description: "Manage sales districts" },
     { id: "10", name: "Sales Group", description: "Manage sales groups" },
     { id: "11", name: "Sales Office", description: "Manage sales offices" },
-    { id: "12", name: "Search Term", description: "Manage search terms" },
+    //{ id: "12", name: "Search Term", description: "Manage search terms" },
     { id: "13", name: "Shipping Condition", description: "Manage shipping conditions" },
     { id: "14", name: "Terms Of Payment", description: "Configure payment terms" },
     { id: "15", name: "Collecting Agent", description: "Collecting Agent handling" },
@@ -60,7 +60,7 @@ const CompanyCodeData = ({ sidebarExpanded }) => {
     "9": SalesDistrict,
     "10": SalesGroup,
     "11": SalesOffice,
-    "12": SearchTerm,
+   // "12": SearchTerm,
     "13": ShippingCondition,
     "14": TermsOfPayment,
     "15": CollectingAgent,

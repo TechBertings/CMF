@@ -299,17 +299,21 @@
             />
           );
 
-        default:
-          return (
-            <input
-              type={field.inputType || "text"}
-              name={field.name}
-              value={value}
-              onChange={onChange}
-              disabled={disabled}
-              className="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100 disabled:cursor-not-allowed"
-            />
-          );
+  default:
+  return (
+    <input
+      type={field.inputType || "text"}
+      name={field.name}
+      value={value}
+      onChange={onChange}
+      disabled={disabled}
+      readOnly={field.readOnly || field.name.includes('PostalCode')} // ✅ Make postal code read-only
+      className={`w-full px-3 py-2 border rounded focus:ring-2 focus:ring-blue-500 
+        ${(disabled || field.readOnly || field.name.includes('PostalCode')) 
+          ? 'bg-gray-100 cursor-not-allowed text-gray-700' 
+          : ''}`}
+    />
+  );
       }
     };
 

@@ -1,10 +1,32 @@
 import { useState, useEffect } from 'react';
 import { supabase } from "../../lib/supabaseClient";
-
-
+import { POSTAL_CODES } from '../data/postalCodes';
 /**
  * Custom hook for PH Address API
  */
+export const getPostalCodeByCity = (cityName) => {
+  if (!cityName) return '';
+  
+  const actualCityName = cityName.includes('|') 
+    ? cityName.split('|')[1].trim() 
+    : cityName.trim();
+  
+  // Search through postal codes
+  for (const [zipCode, location] of Object.entries(POSTAL_CODES)) {
+    if (Array.isArray(location)) {
+      if (location.some(loc => loc.toLowerCase() === actualCityName.toLowerCase())) {
+        return zipCode;
+      }
+    } else {
+      if (location.toLowerCase() === actualCityName.toLowerCase()) {
+        return zipCode;
+      }
+    }
+  }
+  
+  return '';
+};
+
 export const usePHAddress = () => {
   const [regions, setRegions] = useState([]);
 

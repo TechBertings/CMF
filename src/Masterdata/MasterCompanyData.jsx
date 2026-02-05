@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import {Upload,Download,Plus,X,Edit2,Trash2,Search,AlertCircle,CheckCircle,Loader2,} from "lucide-react";
 import { supabase } from "../lib/supabaseClient";
 import Swal from 'sweetalert2';
+import Papa from 'papaparse';
 
 const MasterCompanyData = () => {
   const [data, setData] = useState([]);
@@ -393,7 +394,7 @@ const MasterCompanyData = () => {
     }
   };
 
-  // Handle import file
+ // Handle import file using Papa Parse
   const handleImport = (e) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -402,28 +403,30 @@ const MasterCompanyData = () => {
     reader.onload = (event) => {
       try {
         const text = event.target.result;
-        const rows = text.split("\n").filter((row) => row.trim());
-        const headers = rows[0].split(",").map((h) => h.trim());
+        
+        // Use Papa Parse for robust CSV parsing
+        const result = Papa.parse(text, {
+          header: true,
+          skipEmptyLines: true,
+          transformHeader: (header) => header.trim(),
+          transform: (value) => {
+            value = value.trim();
+            return (value === "" || value === "null" || value === "NULL") ? null : value;
+          }
+        });
 
-        const parsedData = [];
-        for (let i = 1; i < rows.length; i++) {
-          const values = rows[i].match(/(".*?"|[^,]+)(?=\s*,|\s*$)/g);
-          if (!values) continue;
-
-          const item = {};
-          headers.forEach((header, idx) => {
-            let value = values[idx] ? values[idx].replace(/^"|"$/g, "").trim() : "";
-            if (value === "" || value === "null" || value === "NULL") {
-              value = null;
-            }
-            item[header] = value;
-          });
-
-          delete item.id;
-          delete item.created_at;
-          parsedData.push(item);
+        if (result.errors.length > 0) {
+          console.warn("CSV parsing warnings:", result.errors);
         }
 
+        const parsedData = result.data.map(item => {
+          const cleaned = { ...item };
+          delete cleaned.id;
+          delete cleaned.created_at;
+          return cleaned;
+        });
+
+        console.log("✅ Parsed CSV data:", parsedData);
         setImportData(parsedData);
         setImportModalOpen(true);
         setImportAnalysis(null);
@@ -435,75 +438,82 @@ const MasterCompanyData = () => {
     e.target.value = "";
   };
 
+
   // Analyze import data
-  const analyzeImportData = async () => {
-    setIsAnalyzing(true);
-    try {
-      const analysis = {
-        total: importData.length,
-        new: 0,
-        duplicates: 0,
-        duplicateItems: [],
-        internalDuplicates: [],
-      };
+const analyzeImportData = async () => {
+  setIsAnalyzing(true);
+  try {
+    const analysis = {
+      total: importData.length,
+      new: 0,
+      duplicates: 0,
+      duplicateItems: [],
+      internalDuplicates: [],
+    };
 
-      const seenCombinations = new Map();
+    const seenCombinations = new Map();
+    
+    for (let i = 0; i < importData.length; i++) {
+      const item = importData[i];
       
-      for (let i = 0; i < importData.length; i++) {
-        const item = importData[i];
-        const key = `${item.Authorization || ''}`;
-        
-        if (seenCombinations.has(key)) {
-          analysis.internalDuplicates.push({
-            ...item,
-            rowNumber: i + 2,
-            firstSeenAt: seenCombinations.get(key)
-          });
-        } else {
-          seenCombinations.set(key, i + 2);
-        }
+      // Create unique key from multiple fields (not just Authorization)
+      const key = `${item.Authorization || ''}-${item.CustomerChain || ''}-${item.CustomerGroup || ''}-${item.SalesArea || ''}-${item.SalesRep || ''}`;
+      
+      // Skip empty rows (all fields empty)
+      const hasData = Object.values(item).some(val => val !== null && val !== '');
+      if (!hasData) continue;
+      
+      if (seenCombinations.has(key)) {
+        analysis.internalDuplicates.push({
+          ...item,
+          rowNumber: i + 2,
+          firstSeenAt: seenCombinations.get(key)
+        });
+      } else {
+        seenCombinations.set(key, i + 2);
       }
-
-      if (analysis.internalDuplicates.length === 0) {
-        for (const item of importData) {
-          const getCodeFromValue = (value, list, codeField, nameField) => {
-            if (!value) return '';
-            const byCode = list.find(i => i[codeField] === value);
-            if (byCode) return value;
-            const byName = list.find(i => i[nameField]?.toString().toLowerCase() === value.toString().toLowerCase());
-            return byName ? byName[codeField] : value;
-          };
-
-          const authCode = getCodeFromValue(item.Authorization, authorizations, 'AuthorizationCode', 'Authorization');
-
-          let isDuplicate = false;
-          
-          if (authCode) {
-            const { data: dupCheck } = await supabase
-              .from('CompanyCodeData_MasterData')
-              .select('id')
-              .eq('Authorization', authCode)
-              .maybeSingle();
-            if (dupCheck) isDuplicate = true;
-          }
-
-          if (isDuplicate) {
-            analysis.duplicates++;
-            analysis.duplicateItems.push({ ...item });
-          } else {
-            analysis.new++;
-          }
-        }
-      }
-
-      setImportAnalysis(analysis);
-    } catch (error) {
-      console.error('Error analyzing data:', error);
-      showNotification('Error analyzing data: ' + error.message, 'error');
-    } finally {
-      setIsAnalyzing(false);
     }
-  };
+
+    if (analysis.internalDuplicates.length === 0) {
+      for (const item of importData) {
+        const getCodeFromValue = (value, list, codeField, nameField) => {
+          if (!value) return '';
+          const byCode = list.find(i => i[codeField] === value);
+          if (byCode) return value;
+          const byName = list.find(i => i[nameField]?.toString().toLowerCase() === value.toString().toLowerCase());
+          return byName ? byName[codeField] : value;
+        };
+
+        const authCode = getCodeFromValue(item.Authorization, authorizations, 'AuthorizationCode', 'Authorization');
+
+        let isDuplicate = false;
+        
+        if (authCode) {
+          const { data: dupCheck } = await supabase
+            .from('CompanyCodeData_MasterData')
+            .select('id')
+            .eq('Authorization', authCode)
+            .maybeSingle();
+          if (dupCheck) isDuplicate = true;
+        }
+
+        if (isDuplicate) {
+          analysis.duplicates++;
+          analysis.duplicateItems.push({ ...item });
+        } else {
+          analysis.new++;
+        }
+      }
+    }
+
+    setImportAnalysis(analysis);
+  } catch (error) {
+    console.error('Error analyzing data:', error);
+    showNotification('Error analyzing data: ' + error.message, 'error');
+  } finally {
+    setIsAnalyzing(false);
+  }
+};
 
   useEffect(() => {
     fetchAllMasterData();
@@ -852,7 +862,7 @@ const MasterCompanyData = () => {
       SalesDistrict: getNameFromCode(row.SalesDistrict, salesDistricts, 'SalesDistrictCode', 'SalesDistrict'),
       SalesGroup: getNameFromCode(row.SalesGroup, salesGroups, 'SalesGroupCode', 'SalesGroup'),
       SalesOffice: getNameFromCode(row.SalesOffice, salesOffices, 'SalesOfficeCode', 'SalesOffice'),
-      SearchTerm: getNameFromCode(row.SearchTerm, searchTerms, 'SearchTermCode', 'SearchTerm'),
+     // SearchTerm: getNameFromCode(row.SearchTerm, searchTerms, 'SearchTermCode', 'SearchTerm'),
       ShippingCondition: getNameFromCode(row.ShippingCondition, shippingConditions, 'ShippingConditionCode', 'ShippingCondition'),
       TermsOfPayment: getNameFromCode(row.TermsOfPayment, termsOfPayment, 'TermsOfPaymentCode', 'TermsOfPayment'),
       CollectingAgent: getNameFromCode(row.CollectingAgent, collectingAgents, 'CollectingAgentCode', 'CollectingAgent'),
@@ -1081,7 +1091,8 @@ const MasterCompanyData = () => {
   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
     <div>
       <label className="block text-sm font-medium text-gray-700 mb-1">
-        Authorization <span className="text-red-500">*</span>
+        Authorization
+        {/*<span className="text-red-500">*</span>*/}
       </label>
       <input
         type="text"
@@ -1232,7 +1243,7 @@ const MasterCompanyData = () => {
         className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
       />
     </div>
-
+{/* 
     <div>
       <label className="block text-sm font-medium text-gray-700 mb-1">
         Search Term
@@ -1246,7 +1257,7 @@ const MasterCompanyData = () => {
         className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
       />
     </div>
-
+*/}
     <div>
       <label className="block text-sm font-medium text-gray-700 mb-1">
         Shipping Condition

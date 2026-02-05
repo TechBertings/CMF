@@ -155,7 +155,7 @@ export const useDropdownData = () => {
         supabase.from('DistributionChannel').select('*'),
         supabase.from('Incoterms').select('*'),
         supabase.from('PartnerFunction').select('*'),
-         supabase.from('CollectingAgent').select('*'),
+        supabase.from('CollectingAgent').select('*'),
         supabase.from('OutletClass').select('*'),
         supabase.from('CreditLimit').select('*'),
         supabase.from('SalesRep').select('*'),
